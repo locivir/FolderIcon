@@ -1,9 +1,10 @@
 ﻿using System;
-using System.Text;
-using System.Runtime.InteropServices;
-using System.IO;
 using System.Drawing;
 using System.Drawing.IconLib;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
 
 namespace Locivir
 {
@@ -13,6 +14,7 @@ namespace Locivir
         private const UInt32 FCS_READ = 0x00000001;
         private const UInt32 FCS_FORCEWRITE = 0x00000002;
         private const UInt32 FCS_WRITE = FCS_READ | FCS_FORCEWRITE;
+        private static bool icononly = false;
 
         static void Main(string[] args)
         {
@@ -22,37 +24,38 @@ namespace Locivir
                 return;
             }
 
-            if (string.Compare(args[0],"/remove",true)==0)
+            if (string.Compare(args[0], "/clear", true) == 0)
             {
-                if (args.Length!=2)
-                {
+                if (args.Length != 2)
                     PrintUsage();
-                    return;
-                }
-                ClearFolderIcon(args[1]);
+                else
+                    ClearFolderIcon(args[1]);
+                return;
             }
 
-            if (args.Length != 1)
+            if (string.Compare(args[0], "/icononly", true) == 0)
+                icononly = true;
+
+            if (icononly && args.Length != 2 || !icononly && args.Length != 1)
             {
                 PrintUsage();
                 return;
             }
 
-            string filename = args[0];
+            string filename = args[icononly ? 1: 0];
 
-            // if no full path is given and it exists in current directory, add the directory name
-            if (!Path.IsPathRooted(filename) && File.Exists(Path.Combine(Directory.GetCurrentDirectory(), filename)))
-                filename = Path.Combine(Directory.GetCurrentDirectory(), filename);
+            // Get the full path of the file
+            filename = Path.GetFullPath(filename);
 
             // Set the icon
-            if (Path.IsPathRooted(filename) && !File.Exists(filename))
+            if (File.Exists(filename))
             {
                 string ext = Path.GetExtension(filename);
                 string newIcon = filename;
                 if (ext != ".ico")
                     newIcon = CreateIcon(filename);
 
-                if (newIcon != String.Empty)
+                if (!icononly && newIcon != String.Empty)
                 {
                     SetFolderIcon(Path.GetDirectoryName(newIcon), newIcon);
                     WriteIniFile(Path.GetDirectoryName(newIcon), newIcon);
@@ -62,9 +65,11 @@ namespace Locivir
 
         private static void PrintUsage()
         {
-            Console.WriteLine("Usage: FolderIcon \"<filename>\"");
+            Console.WriteLine($"Usage: {typeof(FolderIcon)}\"<filename>\"");
             Console.WriteLine("       Set supplied image as folder icon for the folder it's in.");
-            Console.WriteLine("Usage: FolderIcon /remove \"<directory>\"");
+            Console.WriteLine($"Usage: {typeof(FolderIcon)} /icononly \"<filename>\"");
+            Console.WriteLine("       Only create the icon.");
+            Console.WriteLine($"Usage: {typeof(FolderIcon)} /clear \"<directory>\"");
             Console.WriteLine("       Reset supplied folder to not use an icon.");
         }
 
@@ -156,23 +161,23 @@ namespace Locivir
             catch { }
         }
 
-        private static void ClearFolderIcon(string path)
+        private static void ClearFolderIcon(string folder)
         {
-            // if no full path is given and it exists in current directory, add the directory name
-            if (!Path.IsPathRooted(path) && Directory.Exists(Path.Combine(Directory.GetCurrentDirectory(), path)))
-                path = Path.Combine(Directory.GetCurrentDirectory(), path);
-            if (Path.IsPathRooted(path) && !Directory.Exists(path))
-            {
-                Console.WriteLine("Directory does not exist.");
-                return;
-            };
-
             try
             {
+                // Get the full path of the folder
+                folder = Path.GetFullPath(folder);
+
+                if (!Directory.Exists(folder))
+                {
+                    Console.WriteLine("Directory does not exist.");
+                    return;
+                }
+
                 LPSHFOLDERCUSTOMSETTINGS FolderSettings = new LPSHFOLDERCUSTOMSETTINGS { dwMask = FCSM_ICONFILE };
-                UInt32 HRESULT = SHGetSetFolderCustomSettings(ref FolderSettings, path, FCS_FORCEWRITE);
+                UInt32 HRESULT = SHGetSetFolderCustomSettings(ref FolderSettings, folder, FCS_FORCEWRITE);
             }
-            catch { }
+            catch (Exception ex) { }
         }
 
         private static void WriteIniFile(string path, string iconpath)
