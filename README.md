@@ -5,12 +5,41 @@ Supply an BMP, GIF, EXIF, JPG, PNG or TIFF file and the program created an ICO f
 It then sets the ICO file as the icon for the folder in file explorer.
 
 Usage: 
-* FolderIcon "\<filename\>"
+* FolderIcon [/foldertype:\<type\>|none] [/hidden] [/nopng] "\<filename\>"
 * Set supplied image as folder icon for the folder it's in.
+* Writes \<name\>.ico next to the image; an existing \<name\>.ico is overwritten.
+* The .ico holds 8 sizes (16, 24, 32, 48, 64, 96, 128, 256); the 256 layer is stored as PNG, the others as 32-bit BMP.
+* An .ico file (any case of the extension) is used as-is.
+* /foldertype: Explorer folder type written to desktop.ini: Pictures (default), Documents, Music, Videos, Generic; `none` leaves FolderType untouched.
+* /hidden: mark the generated .ico file Hidden.
+* /nopng: store the 256 layer as BMP instead of PNG (larger file, ~410 KB).
+* desktop.ini is updated key by key: existing keys and sections are kept. Icon paths are written relative to the folder.
 
 Usage: 
-* FolderIcon /remove "\<directory\>";
+* FolderIcon /icononly [/hidden] [/nopng] "\<filename\>"
+* Only create the icon.
+
+Usage: 
+* FolderIcon /clear [/full] "\<directory\>"
 * Reset supplied folder to not use an icon.
+* /full: also delete the .ico named in desktop.ini (only when it is an .ico inside that folder), remove the keys FolderIcon writes (IconFile, IconIndex, IconResource, ConfirmFileOp, FolderType, empty Mode/Vid), delete desktop.ini when no other keys remain and then remove the folder's ReadOnly attribute.
+
+Usage: 
+* FolderIcon /?
+* Show usage. Waits for [Enter] only when run from an interactive console.
+
+Exit codes (errors are written to stderr):
+
+| Code | Meaning |
+|------|---------|
+| 0 | Success (also `/?`) |
+| 1 | Usage error: missing or bad arguments |
+| 2 | Input file or directory missing or unreadable |
+| 3 | Icon creation failed |
+| 4 | Setting the folder icon, writing desktop.ini or clearing failed |
+| 5 | Unexpected error |
+
+The program never shows a dialog; it is safe to run unattended (batch, stdin closed).
   
 Uses: https://www.codeproject.com/Articles/16178/IconLib-Icons-Unfolded-MultiIcon-and-Windows-Vista
 
