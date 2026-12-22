@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.IconLib;
 using System.IO;
@@ -18,7 +19,7 @@ namespace Locivir
 
         static void Main(string[] args)
         {
-            if (args == null || args.Length == 0 || string.IsNullOrWhiteSpace(args[0]))
+            if (args == null || args.Length == 0 || string.IsNullOrWhiteSpace(args[0]) || string.Compare(args[0], "/?", true) == 0)
             {
                 PrintUsage();
                 return;
@@ -42,7 +43,7 @@ namespace Locivir
                 return;
             }
 
-            string filename = args[icononly ? 1: 0];
+            string filename = args[icononly ? 1 : 0];
 
             // Get the full path of the file
             filename = Path.GetFullPath(filename);
@@ -65,12 +66,18 @@ namespace Locivir
 
         private static void PrintUsage()
         {
+            AttachConsole(-1);
+            Console.WriteLine("");
             Console.WriteLine($"Usage: {typeof(FolderIcon)}\"<filename>\"");
             Console.WriteLine("       Set supplied image as folder icon for the folder it's in.");
             Console.WriteLine($"Usage: {typeof(FolderIcon)} /icononly \"<filename>\"");
             Console.WriteLine("       Only create the icon.");
             Console.WriteLine($"Usage: {typeof(FolderIcon)} /clear \"<directory>\"");
             Console.WriteLine("       Reset supplied folder to not use an icon.");
+            Console.WriteLine("");
+            Console.WriteLine("Press [Enter] to return...");
+            FreeConsole();
+            Console.ReadLine();
         }
 
         private static string CreateIcon(string filename)
@@ -234,5 +241,12 @@ namespace Locivir
             Move = 2,
             Shortcut = 4
         }
+
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool AttachConsole(int pid);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool FreeConsole();
     }
 }
