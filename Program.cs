@@ -35,6 +35,11 @@ namespace Locivir
         private static bool full = false;
         private static bool hidden = false;
         private static bool noPng = false;  // /nopng: store the 256 layer as BMP too (legacy format)
+        private static int sharpen = 0;     // /sharpen[:<percent>]: 0 = off (output identical to 2.1.0.0)
+        private const int SharpenDefault = 200;
+        private const int SharpenMax = 1000;
+        private const int SharpenMaxLayer = 48;    // only the 16, 24, 32 and 48 px layers are sharpened
+        private const double SharpenSigma = 0.7;   // Gaussian radius in pixels of the layer itself
         private static bool folderTypeSet = false;
         private static string folderType = FolderType.Pictures.ToString(); // null = do not write FolderType
 
@@ -74,6 +79,13 @@ namespace Locivir
                     else if (sw == "/full") full = true;
                     else if (sw == "/hidden") hidden = true;
                     else if (sw == "/nopng") noPng = true;
+                    else if (sw == "/sharpen") sharpen = SharpenDefault;
+                    else if (sw.StartsWith("/sharpen:"))
+                    {
+                        string value = arg.Substring("/sharpen:".Length);
+                        if (!int.TryParse(value, out sharpen) || sharpen < 1 || sharpen > SharpenMax)
+                            return Usage("Sharpen amount must be a whole number from 1 to " + SharpenMax + ": " + value);
+                    }
                     else if (sw.StartsWith("/foldertype:"))
                     {
                         string value = arg.Substring("/foldertype:".Length);
@@ -92,8 +104,8 @@ namespace Locivir
 
             if (string.IsNullOrWhiteSpace(target))
                 return Usage("No file or directory supplied.");
-            if (clear && (icononly || hidden || noPng || folderTypeSet))
-                return Usage("/clear cannot be combined with /icononly, /hidden, /nopng or /foldertype.");
+            if (clear && (icononly || hidden || noPng || sharpen > 0 || folderTypeSet))
+                return Usage("/clear cannot be combined with /icononly, /hidden, /nopng, /sharpen or /foldertype.");
             if (full && !clear)
                 return Usage("/full is only valid with /clear.");
             if (icononly && folderTypeSet)
@@ -124,14 +136,17 @@ namespace Locivir
             // Only wait for [Enter] when a person is at a console; redirected / batch callers must never block.
             bool interactive = !Console.IsInputRedirected && !Console.IsOutputRedirected;
             Console.WriteLine("");
-            Console.WriteLine($"Usage: {typeof(FolderIcon)} [/foldertype:<type>|none] [/hidden] [/nopng] \"<filename>\"");
+            Console.WriteLine($"Usage: {typeof(FolderIcon)} [/foldertype:<type>|none] [/hidden] [/nopng] [/sharpen[:<amount>]] \"<filename>\"");
             Console.WriteLine("       Set supplied image as folder icon for the folder it's in.");
             Console.WriteLine("       Writes <name>.ico next to the image (an existing <name>.ico is overwritten).");
             Console.WriteLine("       /foldertype  Explorer folder type written to desktop.ini: Pictures (default),");
             Console.WriteLine("                    Documents, Music, Videos, Generic; 'none' leaves it untouched.");
             Console.WriteLine("       /hidden      Mark the generated .ico file Hidden.");
             Console.WriteLine("       /nopng       Store the 256 px layer as BMP instead of PNG (larger file, ~410 KB).");
-            Console.WriteLine($"Usage: {typeof(FolderIcon)} /icononly [/hidden] [/nopng] \"<filename>\"");
+            Console.WriteLine("       /sharpen     Sharpen the 16, 24, 32 and 48 px layers. Amount in percent, 1-1000,");
+            Console.WriteLine("                    default 200. Only fully opaque interior pixels change; alpha and the");
+            Console.WriteLine("                    anti-aliased edge are untouched. Larger layers are unchanged.");
+            Console.WriteLine($"Usage: {typeof(FolderIcon)} /icononly [/hidden] [/nopng] [/sharpen[:<amount>]] \"<filename>\"");
             Console.WriteLine("       Only create the icon.");
             Console.WriteLine($"Usage: {typeof(FolderIcon)} /clear [/full] \"<directory>\"");
             Console.WriteLine("       Reset supplied folder to not use an icon.");
@@ -230,6 +245,8 @@ namespace Locivir
                     {
                         Bitmap layer = Resample(bmpImage, cropArea, size);
                         layers.Add(layer);
+                        if (sharpen > 0 && size <= SharpenMaxLayer)
+                            SharpenLayer(layer, sharpen / 100.0);
                         IconImage image = sIcon.Add(layer);
                         // 256 px layer as PNG (Vista+ format): ~270 KB uncompressed BMP otherwise. Smaller layers stay BMP.
                         if (size >= 256 && !noPng)
@@ -295,6 +312,121 @@ namespace Locivir
                 dst.Dispose();
                 throw;
             }
+        }
+
+        // Unsharp mask for the small layers, built so that nothing appears outside the object:
+        // - Luminance only (no colour fringes), compared with an alpha-weighted Gaussian mean so transparent pixels
+        //   never take part.
+        // - Only pixels whose 3x3 neighbourhood is fully opaque are changed. Partial-alpha (anti-aliased) edge pixels
+        //   and the opaque pixels touching them keep their colour, so no outline appears on any background.
+        // - Alpha is never changed: the silhouette, its anti-aliasing and real see-through areas stay as resampled.
+        private static void SharpenLayer(Bitmap bmp, double amount)
+        {
+            int w = bmp.Width, h = bmp.Height, n = w * h;
+            BitmapData data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            try
+            {
+                int stride = data.Stride;
+                byte[] px = new byte[stride * h];
+                Marshal.Copy(data.Scan0, px, 0, px.Length);
+
+                double[] a = new double[n], pr = new double[n], pg = new double[n], pb = new double[n];
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        int i = y * w + x, o = y * stride + x * 4;
+                        a[i] = px[o + 3] / 255.0;
+                        pb[i] = px[o] * a[i];
+                        pg[i] = px[o + 1] * a[i];
+                        pr[i] = px[o + 2] * a[i];
+                    }
+
+                double[] kernel = GaussianKernel(SharpenSigma);
+                double[] ab = Blur(a, w, h, kernel), rb = Blur(pr, w, h, kernel), gb = Blur(pg, w, h, kernel), bb = Blur(pb, w, h, kernel);
+
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        int i = y * w + x, o = y * stride + x * 4;
+                        if (a[i] <= 0)
+                            continue;
+
+                        if (OpaqueNeighbourhood(a, w, h, x, y))
+                        {
+                            double B = px[o], G = px[o + 1], R = px[o + 2];
+                            double mean = ab[i] > 1e-6 ? Luminance(rb[i] / ab[i], gb[i] / ab[i], bb[i] / ab[i]) : Luminance(R, G, B);
+                            double d = amount * (Luminance(R, G, B) - mean);
+                            px[o] = ToByte(B + d);
+                            px[o + 1] = ToByte(G + d);
+                            px[o + 2] = ToByte(R + d);
+                        }
+                    }
+
+                Marshal.Copy(px, 0, data.Scan0, px.Length);
+            }
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
+        }
+
+        private static double Luminance(double r, double g, double b)
+        {
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;   // Rec. 709
+        }
+
+        private static byte ToByte(double v)
+        {
+            return (byte)Math.Round(Math.Min(255.0, Math.Max(0.0, v)));
+        }
+
+        // True when the pixel and its 8 neighbours are fully opaque (pixels outside the layer count as transparent).
+        private static bool OpaqueNeighbourhood(double[] a, int w, int h, int x, int y)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int xx = x + dx, yy = y + dy;
+                    if (xx < 0 || yy < 0 || xx >= w || yy >= h || a[yy * w + xx] < 1.0)
+                        return false;
+                }
+            return true;
+        }
+
+        private static double[] GaussianKernel(double sigma)
+        {
+            int r = Math.Max(1, (int)Math.Ceiling(3 * sigma));
+            double[] k = new double[2 * r + 1];
+            double sum = 0;
+            for (int i = -r; i <= r; i++)
+                sum += k[i + r] = Math.Exp(-(i * i) / (2 * sigma * sigma));
+            for (int i = 0; i < k.Length; i++)
+                k[i] /= sum;
+            return k;
+        }
+
+        // Separable Gaussian blur, edge pixels repeated.
+        private static double[] Blur(double[] src, int w, int h, double[] k)
+        {
+            int r = k.Length / 2;
+            double[] tmp = new double[src.Length], dst = new double[src.Length];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    double s = 0;
+                    for (int j = -r; j <= r; j++)
+                        s += k[j + r] * src[Math.Min(h - 1, Math.Max(0, y + j)) * w + x];
+                    tmp[y * w + x] = s;
+                }
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    double s = 0;
+                    for (int j = -r; j <= r; j++)
+                        s += k[j + r] * tmp[y * w + Math.Min(w - 1, Math.Max(0, x + j))];
+                    dst[y * w + x] = s;
+                }
+            return dst;
         }
 
         private static void DeleteIfExists(string file)

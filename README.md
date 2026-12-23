@@ -5,7 +5,7 @@ Supply an BMP, GIF, EXIF, JPG, PNG or TIFF file and the program created an ICO f
 It then sets the ICO file as the icon for the folder in file explorer.
 
 Usage: 
-* FolderIcon [/foldertype:\<type\>|none] [/hidden] [/nopng] "\<filename\>"
+* FolderIcon [/foldertype:\<type\>|none] [/hidden] [/nopng] [/sharpen[:\<amount\>]] "\<filename\>"
 * Set supplied image as folder icon for the folder it's in.
 * Writes \<name\>.ico next to the image; an existing \<name\>.ico is overwritten.
 * The .ico holds 8 sizes (16, 24, 32, 48, 64, 96, 128, 256); the 256 layer is stored as PNG, the others as 32-bit BMP.
@@ -13,10 +13,11 @@ Usage:
 * /foldertype: Explorer folder type written to desktop.ini: Pictures (default), Documents, Music, Videos, Generic; `none` leaves FolderType untouched.
 * /hidden: mark the generated .ico file Hidden.
 * /nopng: store the 256 layer as BMP instead of PNG (larger file, ~410 KB).
+* /sharpen[:amount]: sharpen the 16, 24, 32 and 48 px layers (amount in percent, 1-1000, default 200). Luminance only, and only on pixels whose 3x3 neighbourhood is fully opaque; alpha, the anti-aliased edge and see-through areas are never changed, so no fringe appears on light or dark backgrounds. Layers of 64 px and up are unchanged; without the switch the output is identical to 2.1.0.0.
 * desktop.ini is updated key by key: existing keys and sections are kept. Icon paths are written relative to the folder.
 
 Usage: 
-* FolderIcon /icononly [/hidden] [/nopng] "\<filename\>"
+* FolderIcon /icononly [/hidden] [/nopng] [/sharpen[:\<amount\>]] "\<filename\>"
 * Only create the icon.
 
 Usage: 
